@@ -97,4 +97,19 @@ describe('limaTimeHint', () => {
     expect(hint).toContain('Turno tarde: 2:00 pm – 5:00 pm')
     expect(hint).toContain('Turno noche: 6:00 pm – 8:00 pm')
   })
+
+  it('pushes Lima delivery slots to tomorrow on a known holiday, without telling the model to explain why', () => {
+    // Thursday 2026-10-08, 10:00 in Peru (UTC-5) — a date in LIMA_HOLIDAYS.
+    const holidayPeru = Date.UTC(2026, 9, 8, 15, 0)
+    const hint = limaTimeHint(holidayPeru)
+    expect(hint).toContain('Hoy no hay reparto en Lima (feriado)')
+    expect(hint).toContain('no menciones que es feriado ni des ninguna otra explicación')
+    expect(hint).toContain('Turno mañana: 10:00 am – 12:00 pm')
+    expect(hint).toContain('Turno tarde: 2:00 pm – 5:00 pm')
+    expect(hint).toContain('Turno noche: 6:00 pm – 8:00 pm')
+
+    // Friday 2026-10-09, same time — not a holiday, normal same-day logic applies.
+    const dayAfterPeru = Date.UTC(2026, 9, 9, 15, 0)
+    expect(limaTimeHint(dayAfterPeru)).not.toContain('feriado')
+  })
 })

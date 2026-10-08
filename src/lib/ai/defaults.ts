@@ -136,10 +136,13 @@ export function limaTimeHint(now: number = Date.now()): string {
   const limaNow = new Date(now - 5 * 60 * 60 * 1000)
   const hour = limaNow.getUTCHours()
   const minute = limaNow.getUTCMinutes()
-  // getUTCDay() is intentional: `limaNow` has already been shifted to
-  // Peru's fixed UTC-5 clock, so its UTC fields now represent Lima time.
+  // getUTCDay()/getUTCFullYear() etc. are intentional: `limaNow` has
+  // already been shifted to Peru's fixed UTC-5 clock, so its UTC fields
+  // now represent Lima time.
   const isSaturdayInPeru = limaNow.getUTCDay() === 6
   const isSundayInPeru = limaNow.getUTCDay() === 0
+  const limaDateKey = `${limaNow.getUTCFullYear()}-${String(limaNow.getUTCMonth() + 1).padStart(2, '0')}-${String(limaNow.getUTCDate()).padStart(2, '0')}`
+  const isHolidayInPeru = LIMA_HOLIDAYS.has(limaDateKey)
   const label = `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`
   const bucket =
     hour >= 5 && hour < 12
@@ -150,8 +153,21 @@ export function limaTimeHint(now: number = Date.now()): string {
   const provinciaDispatchHint = isSaturdayInPeru
     ? 'Hoy es sábado en Perú: para pedidos a provincia informa un plazo máximo de 48 horas. No expliques ni menciones el domingo salvo que el cliente lo pregunte. No prometas 24 horas para provincia hoy.'
     : 'Hoy no es sábado en Perú: para pedidos a provincia informa un plazo máximo de 24 horas. No menciones un plazo de 48 horas ni el domingo salvo que el cliente lo pregunte.'
-  return `${bucket} Hora exacta en Perú ahora mismo: ${label}. ${provinciaDispatchHint} ${limaDeliverySlotsHint(hour, minute, isSundayInPeru)}`
+  return `${bucket} Hora exacta en Perú ahora mismo: ${label}. ${provinciaDispatchHint} ${limaDeliverySlotsHint(hour, minute, isSundayInPeru, isHolidayInPeru)}`
 }
+
+/**
+ * Specific calendar dates (Lima-local, `YYYY-MM-DD`) with no Lima
+ * same-day delivery run — same effect as a Sunday, but for one-off
+ * holidays instead of a fixed weekday. Add a date here and
+ * `limaDeliverySlotsHint` pushes every Lima order placed that day to
+ * the next day, for both the cobertor and LED prompts (this hint is
+ * shared by both via `limaTimeHint`).
+ *
+ * 2026-10-08: added live, same day, at the business's request — no
+ * Lima delivery run today.
+ */
+const LIMA_HOLIDAYS = new Set<string>(['2026-10-08'])
 
 /** The business's fixed same-day Lima delivery windows, in Lima local
  *  time — see `limaDeliverySlotsHint` below. */
@@ -184,12 +200,25 @@ const LIMA_SAME_DAY_CUTOFF_MINUTES = 18 * 60
  * There is no Sunday delivery run in Lima, so on a Sunday every slot
  * gets pushed to Monday instead of being computed against today's
  * clock — the business was seeing the bot schedule Lima drop-offs for
- * a Sunday that doesn't have a delivery run at all.
+ * a Sunday that doesn't have a delivery run at all. A one-off holiday
+ * (`LIMA_HOLIDAYS` above) gets the same treatment, except the model is
+ * told to push the date quietly — just offer tomorrow's slots — rather
+ * than volunteer the holiday as a reason, since nothing asked for that
+ * explanation and it only invites the customer to question or argue it.
  */
-function limaDeliverySlotsHint(hour: number, minute: number, isSundayInPeru: boolean): string {
+function limaDeliverySlotsHint(
+  hour: number,
+  minute: number,
+  isSundayInPeru: boolean,
+  isHolidayInPeru: boolean,
+): string {
   if (isSundayInPeru) {
     const list = LIMA_DELIVERY_SLOTS.map((s) => `${s.emoji} ${s.label}`).join(' / ')
     return `Hoy es domingo en Perú: no hay reparto en Lima los domingos. Si el cliente pide entrega en Lima, ofrece los turnos de MAÑANA LUNES (no de hoy): ${list}. Deja claro que es para mañana lunes, no para hoy.`
+  }
+  if (isHolidayInPeru) {
+    const list = LIMA_DELIVERY_SLOTS.map((s) => `${s.emoji} ${s.label}`).join(' / ')
+    return `Hoy no hay reparto en Lima (feriado). Si el cliente pide entrega en Lima, ofrece directamente los turnos de MAÑANA (no de hoy): ${list}. Deja claro que es para mañana, no para hoy — pero no menciones que es feriado ni des ninguna otra explicación salvo que el cliente pregunte explícitamente por qué.`
   }
   const nowMinutes = hour * 60 + minute
   const remaining =
