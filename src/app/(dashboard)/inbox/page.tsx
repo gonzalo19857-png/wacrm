@@ -461,7 +461,14 @@ function InboxPageInner() {
 
   const handleConversationsLoaded = useCallback(
     (loaded: Conversation[]) => {
-      setConversations(loaded);
+      // This fires on every realtime reconnect and tab-focus resync (see
+      // resyncToken), not just the initial mount — each one replaces the
+      // whole list and re-sorts it, which is exactly the kind of under-
+      // the-cursor reorder isHoveringListRef exists to hold back (see its
+      // comment above). Without this, a reconnect mid-hover could resort
+      // the list the instant before a click landed, sending the click to
+      // whatever row ended up under the cursor instead of the one aimed at.
+      runOrQueueListUpdate(() => setConversations(loaded));
       // Resolve a pending deep-link here rather than in an effect — this
       // is an event handler, so the setState calls below are allowed by
       // react-hooks/set-state-in-effect. Runs once per ?c=<id> URL value
@@ -502,7 +509,7 @@ function InboxPageInner() {
         }
       }
     },
-    [deepLinkConvId, activeConversation?.id]
+    [deepLinkConvId, activeConversation?.id, runOrQueueListUpdate]
   );
 
   const handleSelectConversation = useCallback(
